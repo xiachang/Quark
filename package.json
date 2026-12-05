@@ -4,6 +4,9 @@
   "description": "Magpie provider plugin: Quark Kbot models via Quark browser login (Qwen / DeepSeek / GLM / Kimi / MiniMax + Kbot Agent)",
   "type": "module",
   "main": "./index.mjs",
+  "scripts": {
+    "test": "node scripts/test-browser-paths.mjs && node scripts/test-cookie-decrypt.mjs"
+  },
   "files": [
     "index.mjs",
     "lib",

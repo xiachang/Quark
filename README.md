@@ -35,10 +35,25 @@ OpenAI 兼容接口的 Agent 使用。
 ## 安装
 
 ```bash
-magpie plugin add "E:\aiwork\插件\github\Quark账号插件"
+magpie plugin add github:xiachang/Quark
+# 本地开发时也可以直接指向仓库目录
+magpie plugin add "/path/to/Quark"
 ```
 
 安装后 provider 名为 `quark`，模型 ID 形如 `quark/qwen3.8-flash`。
+
+Windows 与 macOS 都支持扫码登录（方式 1）。插件会自动探测 Windows 安装路径，以及
+macOS 的 `/Applications` 和 `~/Applications` 中的 Quark / Edge / Chrome。若浏览器装在
+其他位置，可用 `QUARK_PATH` 指定可执行文件，例如：
+
+```bash
+QUARK_PATH=/Applications/Quark.app/Contents/MacOS/Quark
+```
+
+方式 2「复用本机夸克」两个平台都可用：Windows 用 DPAPI 解 Cookie，macOS 从钥匙串读
+夸克的 Safe Storage 密码解 Cookie。macOS 第一次会弹一次系统授权框，点「允许」（勾选
+「始终允许」以后不再问）；拒绝过也可以在「钥匙串访问」里改回该条目的权限。
+方式 3「粘贴 Cookie」不读本机数据，两个平台一样可用。
 
 ## 登录
 
@@ -63,10 +78,14 @@ magpie plugin login quark 3   # 粘贴 Cookie
 
 ### 2. 复用本机夸克浏览器
 
-读取 `%LOCALAPPDATA%\Quark\User Data` 里已登录的 Cookie。
+读取夸克自己登录过的 Cookie：Windows 是 `%LOCALAPPDATA%\Quark\User Data`，macOS 是
+`~/Library/Application Support/Quark`。
 
 - 需要先**完全退出夸克浏览器**（运行中 Cookie 数据库被锁定）。
-- 导入的是 Web Cookie，没有夸克原生账号，**不支持 `kbot-agent`**。
+- macOS 首次会弹一次钥匙串授权，点「允许」；拒绝后需在「钥匙串访问」里放开
+  `Quark Safe Storage` 条目，或重新在夸克里登录一次。
+- 导入的是 Web Cookie，没有夸克原生账号，**不支持 `kbot-agent`**；要用 `kbot-agent`
+  请先用方式 1 扫码登录一次，签名会复用那个原生登录。
 
 ### 3. 粘贴 Cookie
 
@@ -147,8 +166,9 @@ magpie plugin logout quark      # 退出账号
 
 | 现象 | 处理 |
 | --- | --- |
-| 提示找不到夸克 | 安装夸克浏览器，或设置环境变量 `QUARK_PATH=D:\Quark\quark.exe` |
+| 提示找不到夸克 | 安装夸克浏览器；若未装在标准位置，用 `QUARK_PATH` 指向可执行文件（Windows 如 `D:\Quark\quark.exe`，macOS 如 `/Applications/Quark.app/Contents/MacOS/Quark`） |
 | “夸克浏览器正在运行，无法读取登录数据” | 完全退出夸克后重试，或改用「打开夸克浏览器登录」 |
+| macOS 提示「无法从系统钥匙串读取夸克的 Cookie 密钥」 | 授权框里点了拒绝或没点：重试时点「允许」，或在「钥匙串访问」里把 `Quark Safe Storage` 的访问权限放开；仍不行就改用「打开夸克浏览器登录」 |
 | 登录过期 / 401 | `magpie plugin logout quark` 后重新登录 |
 | 聊天没有响应 | 确认账号是「打开夸克浏览器登录」添加的（直接模式需要原生登录来签名）；查看 Magpie 日志 |
 | `kbot-agent` 返回登录卡片 | 该账号是 Cookie 导入的，改用浏览器扫码登录重新添加 |
