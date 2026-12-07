@@ -320,7 +320,7 @@ async function* runAgentDeltas({ session, prompt, reqId, sessionId, topicId, tim
       await sleep(2500)
     }
   } finally {
-    try { start.body?.cancel() } catch { /* ignore */ }
+    try { Promise.resolve(start.body?.cancel?.()).catch(() => {}) } catch { /* ignore */ }
   }
 
   // Backstop: the final answer lives in session/req/detail even if snap frames
@@ -381,20 +381,24 @@ async function handleAgent(session, { stream, model, prompt, key, existing, requ
         const deadline = started + timeout
         while (Date.now() < deadline && !cancelled) {
           const { value, done } = await iterator.next()
-          if (done) break
+          if (done || cancelled) break
           if (value) controller.enqueue(encoder.encode(sseChunk({ id, model, content: value })))
         }
       } catch (e) {
-        controller.enqueue(encoder.encode(sseChunk({ id, model, content: `\n\n[Kbot Agent 错误: ${String(e?.message ?? e)}]` })))
+        if (!cancelled) {
+          controller.enqueue(encoder.encode(sseChunk({ id, model, content: `\n\n[Kbot Agent 错误: ${String(e?.message ?? e)}]` })))
+        }
       }
       remember()
-      controller.enqueue(encoder.encode(sseChunk({ id, model, finishReason: "stop" })))
-      controller.enqueue(encoder.encode(sseDone()))
-      try { controller.close() } catch { /* already closed */ }
+      if (!cancelled) {
+        controller.enqueue(encoder.encode(sseChunk({ id, model, finishReason: "stop" })))
+        controller.enqueue(encoder.encode(sseDone()))
+        try { controller.close() } catch { /* already closed */ }
+      }
     },
     cancel() {
       cancelled = true
-      try { iterator.return?.() } catch { /* ignore */ }
+      try { Promise.resolve(iterator.return?.()).catch(() => {}) } catch { /* ignore */ }
     },
   })
   return new Response(responseStream, {
@@ -526,15 +530,16 @@ async function handleChat(session, init) {
   const encoder = new TextEncoder()
   let cancelled = false
   let sseIterator = null
+  let sseReader = null
   const responseStream = new ReadableStream({
     async start(controller) {
       controller.enqueue(encoder.encode(sseChunk({ id, model, role: "assistant" })))
-      sseIterator = parseSse(res)
+      sseIterator = parseSse(res, (reader) => { sseReader = reader })
       const deadline = started + timeout
       try {
         while (Date.now() < deadline && !cancelled) {
           const { value: frame, done: iterDone } = await sseIterator.next()
-          if (iterDone) break
+          if (iterDone || cancelled) break
           const d = deltaFromSnapshot(emitted, frame.content)
           if (d.delta) {
             emitted = d.full
@@ -545,19 +550,34 @@ async function handleChat(session, init) {
           if (frame.status === "complete" || frame.status === "finish") break
         }
       } catch (e) {
-        lastError = String(e?.message ?? e)
+        if (!cancelled) lastError = String(e?.message ?? e)
       }
-      if (lastError && !cancelled) {
-        controller.enqueue(encoder.encode(sseChunk({ id, model, content: `\n\n[Kbot 错误: ${lastError}]`, finishReason: "stop" })))
-      } else {
-        controller.enqueue(encoder.encode(sseChunk({ id, model, finishReason: "stop" })))
+      // The downstream may cancel while a frame is in flight; enqueueing on a
+      // cancelled controller throws, so only finish a stream that is still read.
+      if (!cancelled) {
+        if (lastError) {
+          controller.enqueue(encoder.encode(sseChunk({ id, model, content: `\n\n[Kbot 错误: ${lastError}]`, finishReason: "stop" })))
+        } else {
+          controller.enqueue(encoder.encode(sseChunk({ id, model, finishReason: "stop" })))
+        }
+        controller.enqueue(encoder.encode(sseDone()))
+        try { controller.close() } catch { /* already closed */ }
       }
-      controller.enqueue(encoder.encode(sseDone()))
-      try { controller.close() } catch { /* already closed */ }
     },
     cancel() {
       cancelled = true
-      try { res.body?.cancel() } catch { /* ignore */ }
+      // parseSse owns the body's reader, so res.body.cancel() would reject with
+      // "ReadableStream is locked". Bun treats that rejection as fatal and takes
+      // the whole plugin host down (killing every other in-flight request), so
+      // cancel through the reader and let the iterator unwind instead.
+      const reader = sseReader
+      sseReader = null
+      if (reader) {
+        try { reader.cancel().catch(() => {}) } catch { /* already closed */ }
+      }
+      if (sseIterator) {
+        try { Promise.resolve(sseIterator.return()).catch(() => {}) } catch { /* ignore */ }
+      }
     },
   })
 
