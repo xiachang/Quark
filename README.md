@@ -174,6 +174,9 @@ node scripts/test-plugin.mjs kbot-agent "打开 example.com"  # Agent 任务
 
 # 抓 Agent 的 snap / req-detail 请求（校准直接 HTTP 的 Agent 流程）
 node scripts/capture-agent.mjs
+
+# 更新插件图标（把 assets/quark-icon.png 内嵌进 package.json 的 magpie.icon）
+node scripts/embed-icon.mjs
 ```
 
 `scripts/`、`tmp/` 只用于开发，不会打进插件包。
